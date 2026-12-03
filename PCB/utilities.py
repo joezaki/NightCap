@@ -2,6 +2,9 @@ import sys
 import os
 import glob
 import subprocess
+from collections import defaultdict
+from datetime import datetime
+import wx
 
 import pcbnew
 import csv
@@ -10,6 +13,9 @@ from functools import partial
 import shutil
 import re
 
+##############################
+## Board setup and geometry ##
+##############################
 
 def draw_csv_outline(
         csv_path,
@@ -129,13 +135,111 @@ def draw_csv_outline(
             previous_points.append(current_point)
 
 
+def init_board(
+        board_rules,
+        origin_x=50,
+        origin_y=50,
+        board_width=14,
+        board_height=12,
+        edge_cuts_csv='../Coordinates/EdgeCuts.csv',
+        outer_holes_csv='../Coordinates/OuterHoles.csv',
+        line_thickness=0.15,
+        ):
+    '''
+    (For Top and Bottom PCBs)
+    Initialize a 2-layer board with design rules, edge cuts, and outer PTH holes.
+    Returns (board, board_offset_x, board_offset_y, outer_holes, ref_nc).
+    '''
+    board_offset_x = origin_x + (board_width / 2)
+    board_offset_y = origin_y + (board_height / 2)
+
+    board = pcbnew.GetBoard()
+    board.SetCopperLayerCount(2)
+    ref_nc = configure_board_rules(board, **board_rules)
+    pcbnew.Refresh()
+
+    draw_csv_outline(
+        csv_path=edge_cuts_csv,
+        board=board,
+        board_offset_x=board_offset_x,
+        board_offset_y=board_offset_y,
+        line_thickness=line_thickness,
+    )
+    outer_holes = add_outer_holes(
+        outer_holes_csv=outer_holes_csv,
+        board=board,
+        board_offset_x=board_offset_x,
+        board_offset_y=board_offset_y,
+    )
+    return board, board_offset_x, board_offset_y, outer_holes, ref_nc
+
+
+###############################
+## Add inner and outer holes ##
+###############################
+
+def create_pth_pad_footprint(
+        board,
+        x,
+        y,
+        ch,
+        ref_prefix,
+        fp_name,
+        pad_diameter_mm,
+        drill_diameter_mm,
+        ref_counts,
+        set_value=False,
+        add_courtyard=False,
+        ):
+    '''
+    Internal helper to create a single-pad PTH footprint on the board.
+    '''
+    ref_counts[ch] = ref_counts.get(ch, 0) + 1
+    ref_name = (
+        f"{ref_prefix}_{ch}"
+        if ref_counts[ch] == 1
+        else f"{ref_prefix}_{ch}_{ref_counts[ch]}"
+    )
+
+    footprint = pcbnew.FOOTPRINT(board)
+    footprint.SetFPID(pcbnew.LIB_ID("Generated", fp_name))
+    footprint.SetPosition(pcbnew.VECTOR2I_MM(x, y))
+    footprint.SetReference(ref_name)
+    if set_value:
+        footprint.SetValue(ch)
+
+    pad = pcbnew.PAD(footprint)
+    pad.SetAttribute(pcbnew.PAD_ATTRIB_PTH)
+    pad.SetShape(pcbnew.PAD_SHAPE_CIRCLE)
+    pad.SetSize(pcbnew.VECTOR2I_MM(pad_diameter_mm, pad_diameter_mm))
+    pad.SetDrillSize(pcbnew.VECTOR2I_MM(drill_diameter_mm, drill_diameter_mm))
+    pad.SetPosition(pcbnew.VECTOR2I_MM(x, y))
+    pad.SetLayerSet(pcbnew.PAD.PTHMask())
+    pad.SetPadName(ch)
+    footprint.Add(pad)
+
+    if add_courtyard:
+        courtyard_radius = pad_diameter_mm / 2 + 0.05
+        courtyard = pcbnew.PCB_SHAPE(footprint)
+        courtyard.SetShape(pcbnew.SHAPE_T_CIRCLE)
+        courtyard.SetLayer(pcbnew.F_CrtYd)
+        courtyard.SetWidth(pcbnew.FromMM(0.05))
+        courtyard.SetCenter(pcbnew.VECTOR2I_MM(x, y))
+        courtyard.SetStart(pcbnew.VECTOR2I_MM(x, y))
+        courtyard.SetEnd(pcbnew.VECTOR2I_MM(x + courtyard_radius, y))
+        footprint.Add(courtyard)
+
+    board.Add(footprint)
+    return pad
+
+
 def add_outer_holes(
     outer_holes_csv,
     board,
     board_offset_x,
     board_offset_y,
     pad_diameter_mm=0.9,
-    drill_diameter_mm=0.5, # for a 0.3mm diameter header pins
+    drill_diameter_mm=0.5,  # for 0.3mm diameter header pins
 ):
     '''
     (For Top and Bottom PCBs)
@@ -145,46 +249,26 @@ def add_outer_holes(
     outer_pads = []
     with open(outer_holes_csv, 'r') as f:
         reader = csv.reader(f)
-        header = next(reader)  # columns are Ch, X, Y
+        next(reader)  # columns are Ch, X, Y
         ref_counts = {}
         for row in reader:
-            ch, x, y = row[0], float(row[1]), float(row[2])
-            x += board_offset_x
-            y += board_offset_y
-
-            ref_counts[ch] = ref_counts.get(ch, 0) + 1
-            ref_name = f"Pad_{ch}" if ref_counts[ch] == 1 else f"Pad_{ch}_{ref_counts[ch]}"
-
-            footprint = pcbnew.FOOTPRINT(board)
-            footprint.SetFPID(pcbnew.LIB_ID("Generated", "HeaderPad"))
-            footprint.SetPosition(pcbnew.VECTOR2I_MM(x, y))
-            footprint.SetReference(ref_name)
-            footprint.SetValue(ch)
-
-            # add pad, configure as PTH, and translate
-            pad = pcbnew.PAD(footprint)
-            pad.SetAttribute(pcbnew.PAD_ATTRIB_PTH)
-            pad.SetShape(pcbnew.PAD_SHAPE_CIRCLE)
-            pad.SetSize(pcbnew.VECTOR2I_MM(pad_diameter_mm, pad_diameter_mm))
-            pad.SetDrillSize(pcbnew.VECTOR2I_MM(drill_diameter_mm, drill_diameter_mm))
-            pad.SetPosition(pcbnew.VECTOR2I_MM(x, y))
-            pad.SetLayerSet(pcbnew.PAD.PTHMask())
-            pad.SetPadName(ch)
-            footprint.Add(pad)
-
-            # courtyard sized to actual pad radius
-            courtyard_radius = pad_diameter_mm / 2 + 0.05
-            courtyard = pcbnew.PCB_SHAPE(footprint)
-            courtyard.SetShape(pcbnew.SHAPE_T_CIRCLE)
-            courtyard.SetLayer(pcbnew.F_CrtYd)
-            courtyard.SetWidth(pcbnew.FromMM(0.05))
-            courtyard.SetCenter(pcbnew.VECTOR2I_MM(x, y))
-            courtyard.SetStart(pcbnew.VECTOR2I_MM(x, y))
-            courtyard.SetEnd(pcbnew.VECTOR2I_MM(x + courtyard_radius, y))
-            footprint.Add(courtyard)
-
+            ch = row[0]
+            x = float(row[1]) + board_offset_x
+            y = float(row[2]) + board_offset_y
+            pad = create_pth_pad_footprint(
+                board=board,
+                x=x,
+                y=y,
+                ch=ch,
+                ref_prefix="Pad",
+                fp_name="HeaderPad",
+                pad_diameter_mm=pad_diameter_mm,
+                drill_diameter_mm=drill_diameter_mm,
+                ref_counts=ref_counts,
+                set_value=True,
+                add_courtyard=True,
+            )
             outer_pads.append({'x': x, 'y': y, 'obj': pad, 'ch': ch})
-            board.Add(footprint)
 
     return outer_pads
 
@@ -202,52 +286,44 @@ def add_inner_vias(
     Given a path to a CSV file of stereotaxic coordinates,
     add a via for each brain region to the board.
     '''
-
     inner_vias = []
     with open(brain_regions_csv, 'r') as f:
         reader = csv.reader(f)
-        header = next(reader) # skip header
+        next(reader)  # skip header
         ref_counts = {}
         for row in reader:
-            ch, x, y = row[0], float(row[1]), -float(row[2])
+            ch = row[0]
+            x = float(row[1]) + board_offset_x
+            y = -float(row[2]) + board_offset_y
             ap, ml, dv = row[2], row[1], row[3]
-            x += board_offset_x
-            y += board_offset_y
-
-            ref_counts[ch] = ref_counts.get(ch, 0) + 1
-            ref_name = f"Via_{ch}" if ref_counts[ch] == 1 else f"Via_{ch}_{ref_counts[ch]}"
-
-            # create footprint wrapper for the wire hole
-            footprint = pcbnew.FOOTPRINT(board)
-            footprint.SetFPID(pcbnew.LIB_ID("Generated", "WireHole"))
-            footprint.SetPosition(pcbnew.VECTOR2I_MM(x, y))
-            footprint.SetReference(ref_name)
-
-            # create plated through-hole (PTH) pad
-            pad = pcbnew.PAD(footprint)
-            pad.SetAttribute(pcbnew.PAD_ATTRIB_PTH)
-            pad.SetShape(pcbnew.PAD_SHAPE_CIRCLE)
-
-            # size and position
-            pad.SetSize(pcbnew.VECTOR2I_MM(pad_diameter_mm, pad_diameter_mm))
-            pad.SetDrillSize(pcbnew.VECTOR2I_MM(drill_diameter_mm, drill_diameter_mm))
-            pad.SetPosition(pcbnew.VECTOR2I_MM(x, y))
-            pad.SetLayerSet(pad.PTHMask()) 
-            pad.SetPadName(ch)
-            footprint.Add(pad)
-            board.Add(footprint)
-
+            pad = create_pth_pad_footprint(
+                board=board,
+                x=x,
+                y=y,
+                ch=ch,
+                ref_prefix="Via",
+                fp_name="WireHole",
+                pad_diameter_mm=pad_diameter_mm,
+                drill_diameter_mm=drill_diameter_mm,
+                ref_counts=ref_counts,
+                set_value=False,
+                add_courtyard=False,
+            )
             inner_vias.append({
                 'x': x,
                 'y': y,
                 'obj': pad,
                 'ch': ch,
-                'ap':ap,
-                'ml':ml,
-                'dv':dv
-                })
+                'ap': ap,
+                'ml': ml,
+                'dv': dv,
+            })
     return inner_vias
 
+
+#####################################
+## Match inner and outer pins/vias ##
+#####################################
 
 def get_angle(item, cy, cx):
     return math.atan2(item['y'] - cy, item['x'] - cx)
@@ -422,6 +498,63 @@ def match_vias_holes(
     return cx, cy, pairs
 
 
+def match_holes_connector(
+        board,
+        connector,
+        outer_holes,
+        matching_csv,
+        ):
+    '''
+    (For Top PCB)
+    Map connector pins to outer PTH holes via CSV, assign shared nets, tie
+    unmapped mechanical/shield pads on the connector to Net_GND, and return
+    (cx, cy, pairs).
+    '''
+    connector_pads = get_pad_location_info(connector)
+    outer_holes_by_ch = defaultdict(list)
+    for hole in outer_holes:
+        raw_ch = hole["ch"].strip()
+        key = raw_ch.upper() if raw_ch.upper() in ("GND", "REF") else raw_ch
+        outer_holes_by_ch[key].append(hole)
+
+    pairs = load_pin_to_hole_matching_csv(
+        filename=matching_csv,
+        holes=outer_holes_by_ch,
+        pins=connector_pads,
+    )
+    for pin, hole, _ in pairs:
+        raw_ch = hole["ch"].strip()
+        ch_norm = raw_ch.upper() if raw_ch.upper() in ("GND", "REF") else raw_ch
+        net_name = f"Net_{ch_norm}"
+        net = get_or_create_net(board, net_name)
+        pin['obj'].SetNet(net)
+        hole['obj'].SetNet(net)
+        print(
+            f"Inner connector pin '{pin['ch']}' mapped to outer PTH "
+            f"'{hole['ch']}' -> {net_name}"
+        )
+
+    # Tie metallic mounting/shield pads on J1 to Net_GND so they don't float
+    gnd_net = get_or_create_net(board, "Net_GND")
+    for pad in connector.Pads():
+        if pad.GetNetCode() != 0 or pad.GetAttribute() == pcbnew.PAD_ATTRIB_NPTH:
+            continue
+
+        pad_num = pad.GetNumber().strip()
+        if pad_num == "" or not pad_num.isdigit():
+            pad.SetNet(gnd_net)
+            print(f"Connector mechanical/shield pad '{pad_num or '<unnumbered>'}' -> Net_GND")
+        else:
+            print(
+                f"Note: Unmapped numeric pad '{pad_num}' on J1 left floating "
+                "(if this is a mounting nail, map it to GND in the CSV or add it below)."
+            )
+
+    cx = sum(p["x"] for p in outer_holes) / len(outer_holes)
+    cy = sum(p["y"] for p in outer_holes) / len(outer_holes)
+    return cx, cy, pairs
+
+
 def place_footprint(
         board,
         library_path,
@@ -544,6 +677,10 @@ def load_pin_to_hole_matching_csv(
     return pairs
 
 
+########################
+## Silkscreen drawing ##
+########################
+
 def label_outer_holes(
         outer_holes,
         cx,
@@ -630,6 +767,29 @@ def draw_silk_line(start_mm, end_mm, layer, board):
     board.Add(line)
 
 
+def draw_stereotaxic_landmarks(
+        board,
+        board_offset_x,
+        board_offset_y,
+        lambda_offset_mm=4.2,
+        layer=pcbnew.B_SilkS,
+        ):
+    '''
+    (For Bottom PCB)
+    Draw midline, bregma, and lambda silkscreen reference lines.
+    '''
+    abs_bregma_y = board_offset_y
+    abs_lambda_y = abs_bregma_y + lambda_offset_mm
+
+    segments = [
+        ((board_offset_x, abs_bregma_y - 2), (board_offset_x, abs_lambda_y + 2)),  # midline
+        ((board_offset_x - 3, abs_bregma_y), (board_offset_x + 3, abs_bregma_y)),  # bregma
+        ((board_offset_x - 3, abs_lambda_y), (board_offset_x + 3, abs_lambda_y)),  # lambda
+    ]
+    for start_mm, end_mm in segments:
+        draw_silk_line(start_mm, end_mm, layer, board=board)
+
+
 def draw_magnet_circle(
         center_x,
         center_y,
@@ -684,6 +844,38 @@ def draw_magnet_circle(
 
         board.Add(ko)
 
+
+def draw_all_magnet_circles(
+        board,
+        board_offset_x,
+        board_offset_y,
+        coords=((-3, -3.5), (-3, 7.5), (3, -3.5), (3, 7.5)),
+        radius=1.5875,
+        b_silk=pcbnew.B_SilkS,
+        add_keepout=True,
+        keepout_margin_mm=0.05,
+        keepout_layers=None,
+        ):
+    '''
+    (For Top and Bottom PCBs)
+    Draw magnet silkscreen circles (and optional keepout zones) at each offset.
+    '''
+    for dx, dy in coords:
+        draw_magnet_circle(
+            center_x=board_offset_x + dx,
+            center_y=board_offset_y + dy,
+            radius=radius,
+            board=board,
+            b_silk=b_silk,
+            add_keepout=add_keepout,
+            keepout_margin_mm=keepout_margin_mm,
+            keepout_layers=keepout_layers,
+        )
+
+
+####################################
+## Configure board and auto-route ##
+####################################
 
 def configure_board_rules(
     board,
@@ -842,6 +1034,39 @@ def auto_route_board(save_path):
         os.remove(dsn_path)
 
 
+def finalize_and_route_board(
+        board,
+        ref_nc,
+        output_root,
+        project_name,
+        ref_net_name="Net_REF",
+        ):
+    '''
+    (For Top and Bottom PCBs)
+    Hide footprint references, bind Net_REF, create a timestamped save folder,
+    run Freerouting, and save the routed board. Returns (save_path, pcb_path).
+    '''
+    for module in board.Footprints():
+        module.Reference().SetVisible(False)
+
+    assign_ref_netclass(board, ref_net_name=ref_net_name, ref_nc=ref_nc)
+    pcbnew.Refresh()
+
+    current_time = datetime.now().strftime("%Y_%m_%d__%H_%M_%S")
+    save_path = os.path.join(output_root, current_time)
+    os.makedirs(save_path)
+
+    auto_route_board(save_path=save_path)
+
+    pcb_path = os.path.join(save_path, f"{project_name}.kicad_pcb")
+    pcbnew.SaveBoard(pcb_path, board)
+    return save_path, pcb_path
+
+
+####################################################
+## Ground plane pouring and adding stitching vias ##
+####################################################
+
 def add_ground_plane(
         board,
         layer_id,
@@ -967,6 +1192,108 @@ def add_stitching_vias(
     return count
 
 
+def upgrade_to_4_layer_and_fill(
+        pcb_path,
+        save_path,
+        final_board_rules,
+        ref_net_name="Net_REF",
+        ref_pad_clearance_mm=None,
+        ref_pad_reference=None,
+        inner_plane_clearance_mm=0.12,
+        inner_pad_connection=pcbnew.ZONE_CONNECTION_THERMAL,
+        add_outer_pours=False,
+        pour_clearance_mm=0.12,
+        stitching_via_kwargs=None,
+        ):
+    '''
+    (For Top and Bottom PCBs)
+    Reload a routed 2-layer board, upgrade it to 4 layers, add inner ground
+    planes (and optional F.Cu/B.Cu pours with stitching vias), fill zones,
+    save, and run DRC. Returns the finalized board.
+    '''
+    final_board = pcbnew.LoadBoard(pcb_path)
+    final_board.SetCopperLayerCount(4)
+    final_ref_nc = configure_board_rules(final_board, **final_board_rules)
+    assign_ref_netclass(final_board, ref_net_name=ref_net_name, ref_nc=final_ref_nc)
+
+    if ref_pad_clearance_mm is not None:
+        clearance_iu = pcbnew.FromMM(ref_pad_clearance_mm)
+        for fp in final_board.GetFootprints():
+            if ref_pad_reference is not None:
+                if fp.GetReference() == ref_pad_reference:
+                    for pad in fp.Pads():
+                        pad.SetLocalClearance(clearance_iu)
+            else:
+                for pad in fp.Pads():
+                    if (
+                        pad.GetNetname() == ref_net_name
+                        and pad.GetAttribute() == pcbnew.PAD_ATTRIB_PTH
+                    ):
+                        pad.SetLocalClearance(clearance_iu)
+
+    pcbnew.SaveBoard(pcb_path, final_board)
+
+    in1_zone = add_ground_plane(
+        final_board,
+        pcbnew.In1_Cu,
+        net_name="Net_GND",
+        clearance_mm=inner_plane_clearance_mm,
+        pad_connection=inner_pad_connection,
+    )
+    add_ground_plane(
+        final_board,
+        pcbnew.In2_Cu,
+        net_name="Net_GND",
+        clearance_mm=inner_plane_clearance_mm,
+        pad_connection=inner_pad_connection,
+    )
+
+    outer_zones = []
+    if add_outer_pours:
+        f_zone = add_ground_plane(
+            final_board,
+            pcbnew.F_Cu,
+            net_name="Net_GND",
+            clearance_mm=pour_clearance_mm,
+            pad_connection=pcbnew.ZONE_CONNECTION_THERMAL,
+            island_removal_mode=pcbnew.ISLAND_REMOVAL_MODE_NEVER,
+        )
+        b_zone = add_ground_plane(
+            final_board,
+            pcbnew.B_Cu,
+            net_name="Net_GND",
+            clearance_mm=pour_clearance_mm,
+            pad_connection=pcbnew.ZONE_CONNECTION_FULL,
+            island_removal_mode=pcbnew.ISLAND_REMOVAL_MODE_NEVER,
+        )
+        outer_zones = [f_zone, b_zone]
+
+    filler = pcbnew.ZONE_FILLER(final_board)
+    filler.Fill(final_board.Zones())
+
+    if outer_zones and stitching_via_kwargs is not None:
+        add_stitching_vias(
+            final_board,
+            ref_zone=in1_zone,
+            target_zones=outer_zones,
+            net_name="Net_GND",
+            **stitching_via_kwargs,
+        )
+        for zone in outer_zones:
+            zone.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
+        filler.Fill(final_board.Zones())
+
+    pcbnew.SaveBoard(pcb_path, final_board)
+    pcbnew.Refresh()
+
+    run_DRC(save_path=save_path, pcb_path=pcb_path)
+    return final_board
+
+
+##################################################
+## Final checks, generate files, and save plots ##
+##################################################
+
 def run_DRC(
         save_path,
         pcb_path,
@@ -992,6 +1319,49 @@ def run_DRC(
         "--output", os.path.join(save_path, "drc_report.txt"),
         pcb_path,
     ], check=True)
+
+
+def export_channel_map(save_path, matched_pairs):
+    '''
+    (For Bottom PCB)
+    Write channel_map.csv mapping inner via brain regions to outer PTH channels.
+    '''
+    rows = [['Region', 'AP', 'ML', 'DV', 'Ch']]
+    for region, ch, _ in matched_pairs:
+        rows.append([region['ch'], region['ap'], region['ml'], region['dv'], ch['ch']])
+
+    csv_path = os.path.join(save_path, "channel_map.csv")
+    with open(csv_path, mode="w", newline="", encoding="utf-8") as file:
+        csv.writer(file).writerows(rows)
+
+
+def export_bom_and_positions(
+        save_path,
+        project_name,
+        footprint_name,
+        connector_x,
+        connector_y,
+        rotation_deg,
+        designator="J1",
+        layer="Top",
+        ):
+    '''
+    (For Top PCB)
+    Write JLCPCB-compatible BOM and component placement CSV files for J1.
+    '''
+    bom_path = os.path.join(save_path, f"{project_name}_BOM.csv")
+    with open(bom_path, mode="w", newline="", encoding="utf-8") as file:
+        csv.writer(file).writerows([
+            ['Comment', 'Designator', 'Footprint', 'LCSC Part #'],
+            [footprint_name, designator, footprint_name, ''],
+        ])
+
+    pos_path = os.path.join(save_path, f"{project_name}_positions.csv")
+    with open(pos_path, mode="w", newline="", encoding="utf-8") as file:
+        csv.writer(file).writerows([
+            ['Designator', 'Mid X', 'Mid Y', 'Rotation', 'Layer'],
+            [designator, f"{connector_x:.4f}mm", f"{-connector_y:.4f}mm", rotation_deg % 360, layer],
+        ])
 
 
 def generate_jlcpcb_files(
@@ -1084,42 +1454,27 @@ def plot_pcb(
     Plot and save SVGs of the top and bottom view of the PCB.
     '''
     fig_path = os.path.join(save_path, 'figures')
-    os.makedirs(fig_path)
+    os.makedirs(fig_path, exist_ok=True)
 
-    # calculate board bounding box (using edge cuts) for tight cropping
-    bbox = None
-    for item in board.GetDrawings():
-        if item.GetLayer() == pcbnew.Edge_Cuts:
-            item_bbox = item.GetBoundingBox()
-            if bbox is None:
-                bbox = item_bbox
-            else:
-                bbox.Merge(item_bbox)
-    x = bbox.GetX() / 1e6
-    y = bbox.GetY() / 1e6
-    w = bbox.GetWidth() / 1e6
-    h = bbox.GetHeight() / 1e6
-    
-    # add margin around the board
-    margin = 2.0 # in mm
-    x -= margin
-    y -= margin
-    w += margin * 2
-    h += margin * 2
+    # Calculate board bounding box (using edge cuts) for tight cropping
+    bbox = board.GetBoardEdgesBoundingBox()
+    margin = 2.0  # in mm
+    x = pcbnew.ToMM(bbox.GetX()) - margin
+    y = pcbnew.ToMM(bbox.GetY()) - margin
+    w = pcbnew.ToMM(bbox.GetWidth()) + margin * 2
+    h = pcbnew.ToMM(bbox.GetHeight()) + margin * 2
 
-    # initialize and configure plot controller
     pctl = pcbnew.PLOT_CONTROLLER(board)
     popt = pctl.GetPlotOptions()
     popt.SetOutputDirectory(fig_path)
     popt.SetPlotFrameRef(False)
     popt.SetAutoScale(False)
     popt.SetScale(1)
-    popt.SetMirror(False) # to make absolute coordinates match the bounding box
+    popt.SetMirror(False)
     popt.SetDrillMarksType(pcbnew.DRILL_MARKS_FULL_DRILL_SHAPE)
     popt.SetSkipPlotNPTH_Pads(False)
     pctl.SetColorMode(True)
-    
-    # apply modern KiCad color settings (KiCad 7+), otherwise pass
+
     try:
         settings_manager = pcbnew.GetSettingsManager()
         popt.SetColorSettings(settings_manager.GetColorSettings("kicad-default"))
@@ -1127,28 +1482,15 @@ def plot_pcb(
         pass
 
     def crop_and_style_svg(filepath, mirror_x=False, bg_color='#2b2b2b'):
-        '''
-        Helper to crop the canvas, apply mirroring, and add dark mode background.
-        '''
         with open(filepath, 'r', encoding='utf-8') as f:
             svg_data = f.read()
-            
-        if mirror_x: # if bottom view, apply mirror and inject background
-            vb_x = -x - w
-        else: # top view
-            vb_x = x
 
+        vb_x = -x - w if mirror_x else x
         svg_data = re.sub(r'(<svg[^>]*?)viewBox="[^"]*"', rf'\1viewBox="{vb_x} {y} {w} {h}"', svg_data, count=1)
         svg_data = re.sub(r'(<svg[^>]*?)width="[^"]*"', rf'\1width="{w}mm"', svg_data, count=1)
         svg_data = re.sub(r'(<svg[^>]*?)height="[^"]*"', rf'\1height="{h}mm"', svg_data, count=1)
 
-        # add pixels to bg to prevent empty edge pixels
-        bg_x = vb_x - 1
-        bg_y = y - 1
-        bg_w = w + 2
-        bg_h = h + 2
-        bg_rect = f'<rect x="{bg_x}" y="{bg_y}" width="{bg_w}" height="{bg_h}" fill="{bg_color}"/>'
-        
+        bg_rect = f'<rect x="{vb_x - 1}" y="{y - 1}" width="{w + 2}" height="{h + 2}" fill="{bg_color}"/>'
         if mirror_x:
             svg_data = re.sub(r'(<svg[^>]*>)', rf'\1\n{bg_rect}\n<g transform="scale(-1, 1)">', svg_data, count=1)
             svg_data = re.sub(r'(</svg>)', r'</g>\n\1', svg_data)
@@ -1162,35 +1504,46 @@ def plot_pcb(
             f.write(svg_data)
 
     has_inner_layers = board.GetCopperLayerCount() > 2
+    views = [
+        (
+            "top_view",
+            "Top View",
+            [pcbnew.Edge_Cuts, *([pcbnew.In2_Cu, pcbnew.In1_Cu] if has_inner_layers else []), pcbnew.F_Cu, pcbnew.F_SilkS],
+            False,
+        ),
+        (
+            "bottom_view",
+            "Bottom View",
+            [pcbnew.Edge_Cuts, *([pcbnew.In1_Cu, pcbnew.In2_Cu] if has_inner_layers else []), pcbnew.B_Cu, pcbnew.B_SilkS],
+            True,
+        ),
+    ]
 
-    # draw top view
-    pctl.OpenPlotfile("top_view", pcbnew.PLOT_FORMAT_SVG, "Top View")
-    pctl.SetColorMode(True)
-    top_layers = [pcbnew.Edge_Cuts]
-    if has_inner_layers:
-        top_layers.extend([pcbnew.In2_Cu, pcbnew.In1_Cu])
-    top_layers.extend([pcbnew.F_Cu, pcbnew.F_SilkS])
-    for layer in top_layers:
-        pctl.SetLayer(layer)
-        pctl.PlotLayer()
-    pctl.ClosePlot()
-    
-    top_filepath = pctl.GetPlotFileName()
-    crop_and_style_svg(top_filepath, mirror_x=False)
+    for filename, desc, layers, mirror_x in views:
+        pctl.OpenPlotfile(filename, pcbnew.PLOT_FORMAT_SVG, desc)
+        pctl.SetColorMode(True)
+        for layer in layers:
+            pctl.SetLayer(layer)
+            pctl.PlotLayer()
+        pctl.ClosePlot()
+        crop_and_style_svg(pctl.GetPlotFileName(), mirror_x=mirror_x)
 
-    # draw bottom view
-    pctl.OpenPlotfile("bottom_view", pcbnew.PLOT_FORMAT_SVG, "Bottom View")
-    pctl.SetColorMode(True)
-    bot_layers = [pcbnew.Edge_Cuts]
-    if has_inner_layers:
-        bot_layers.extend([pcbnew.In1_Cu, pcbnew.In2_Cu])
-    bot_layers.extend([pcbnew.B_Cu, pcbnew.B_SilkS])
-    for layer in bot_layers:
-        pctl.SetLayer(layer)
-        pctl.PlotLayer()
-    pctl.ClosePlot()
-    
-    bot_filepath = pctl.GetPlotFileName()
-    crop_and_style_svg(bot_filepath, mirror_x=True)
-    
     print(f"Top and bottom view SVGs saved to {fig_path}")
+
+
+def cleanup_editor_and_prl(close_editor=True):
+    '''
+    (For Top and Bottom PCBs)
+    Optionally close the KiCad PCB Editor window and remove any local .kicad_prl file.
+    '''
+    if close_editor:
+        for window in wx.GetTopLevelWindows():
+            title = window.GetTitle()
+            if "PCB Editor" in title or "pcbnew" in title.lower():
+                window.Destroy()
+    pcbnew.Refresh()
+
+    for filename in os.listdir(os.getcwd()):
+        if filename.endswith('kicad_prl'):
+            os.remove(os.path.join(os.getcwd(), filename))
+            break
