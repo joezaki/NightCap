@@ -278,7 +278,7 @@ def add_inner_vias(
         board,
         board_offset_x,
         board_offset_y,
-        pad_diameter_mm=0.65,
+        pad_diameter_mm=0.60,
         drill_diameter_mm=0.3
         ):
     '''
@@ -736,7 +736,7 @@ def label_inner_vias(
             
             # Shift initial x position to left if on left hemisphere, right if right
             text_str = region.split('_')[0]
-            offset_x = 0.55 + (0.28 * len(text_str))
+            offset_x = 0.4 + (0.28 * len(text_str))
             if region[-1] == 'L':
                 x = raw_x - offset_x
             else: # if R or anything else, move right

@@ -1,6 +1,6 @@
 ﻿Region,ML,AP,DV,Type
-PFC_R,0.4,2.2,-2.5,LFP
-PFC_L,-0.4,2.2,-2.5,LFP
+PFC_R,0.45,2.2,-2.5,LFP
+PFC_L,-0.45,2.2,-2.5,LFP
 M1_R,1.5,1.2,-1.5,LFP
 M1_L,-1.5,1.2,-1.5,LFP
 S1_R,3,-1,-1.8,LFP
