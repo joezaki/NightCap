@@ -637,7 +637,7 @@ def draw_magnet_circle(
         board,
         b_silk,
         add_keepout=True,
-        keepout_margin_mm=0.2,
+        keepout_margin_mm=0.05,
         keepout_layers=None,
         segments=32,
         ):
@@ -661,11 +661,13 @@ def draw_magnet_circle(
         ko.SetIsRuleArea(True)
         ko.SetDoNotAllowTracks(True)
         ko.SetDoNotAllowVias(True)
-        ko.SetDoNotAllowPads(True)
+        ko.SetDoNotAllowPads(False)
 
         if keepout_layers is None:
+            ko.SetLayer(pcbnew.F_Cu)
             ko.SetLayerSet(pcbnew.LSET.AllCuMask())
         else:
+            ko.SetLayer(keepout_layers[0])
             lset = pcbnew.LSET()
             for layer_id in keepout_layers:
                 lset.AddLayer(layer_id)
@@ -689,6 +691,8 @@ def configure_board_rules(
     track_width_mm=0.15,
     via_diameter_mm=0.45,
     via_drill_mm=0.20,
+    min_via_diameter_mm=None,
+    hole_clearance_mm=0.20,
     edge_clearance_mm=0.35,
     board_thickness_mm=0.8,
     ref_net_name="Net_REF",
@@ -697,17 +701,20 @@ def configure_board_rules(
 ):
     '''
     (For Top and Bottom PCBs)
-    Configure board-level clearances, compact via geometry (0.45/0.20 mm),
-    copper-to-edge clearance (before routing), and a dedicated wider-clearance
-    'REF' netclass for low-crosstalk reference routing.
+    Configure board-level clearances, compact via geometry, copper-to-edge
+    clearance, and a dedicated wider-clearance 'REF' netclass.
     '''
+    min_via_dia = min_via_diameter_mm if min_via_diameter_mm is not None else via_diameter_mm
+
     ds = board.GetDesignSettings()
     ds.m_MinClearance = pcbnew.FromMM(clearance_mm)
     ds.m_CopperEdgeClearance = pcbnew.FromMM(edge_clearance_mm)
+    if hasattr(ds, "m_HoleClearance"):
+        ds.m_HoleClearance = pcbnew.FromMM(hole_clearance_mm)
     ds.m_TrackMinWidth = pcbnew.FromMM(track_width_mm)
-    ds.m_ViasMinSize = pcbnew.FromMM(via_diameter_mm)
+    ds.m_ViasMinSize = pcbnew.FromMM(min_via_dia)
     if hasattr(ds, "m_ViasMinAnnularWidth"):
-        ds.m_ViasMinAnnularWidth = pcbnew.FromMM((via_diameter_mm - via_drill_mm) / 2 - 0.005)
+        ds.m_ViasMinAnnularWidth = pcbnew.FromMM((min_via_dia - via_drill_mm) / 2 - 0.005)
     if hasattr(ds, "m_ViasMinDrill"):
         ds.m_ViasMinDrill = pcbnew.FromMM(via_drill_mm)
     if hasattr(ds, "m_MinThroughDrill"):
@@ -718,7 +725,7 @@ def configure_board_rules(
     default_nc = net_settings.GetDefaultNetclass()
     default_nc.SetClearance(pcbnew.FromMM(clearance_mm))
     default_nc.SetTrackWidth(pcbnew.FromMM(track_width_mm))
-    default_nc.SetViaDiameter(pcbnew.FromMM(via_diameter_mm))
+    default_nc.SetViaDiameter(pcbnew.FromMM(min_via_dia))
     default_nc.SetViaDrill(pcbnew.FromMM(via_drill_mm))
 
     # Dedicated REF netclass (wider clearance + slightly wider trace)
@@ -839,7 +846,12 @@ def add_ground_plane(
         board,
         layer_id,
         net_name="Net_GND",
-        clearance_mm=0.2
+        clearance_mm=0.12,
+        pad_connection=pcbnew.ZONE_CONNECTION_THERMAL,
+        thermal_gap_mm=0.15,
+        spoke_width_mm=0.15,
+        min_thickness_mm=0.09,
+        island_removal_mode=pcbnew.ISLAND_REMOVAL_MODE_ALWAYS,
         ):
     '''
     (For Top and Bottom PCB)
@@ -865,11 +877,11 @@ def add_ground_plane(
     outline.Append(x1, y2)
 
     zone.SetLocalClearance(pcbnew.FromMM(clearance_mm))
-    zone.SetMinThickness(pcbnew.FromMM(0.2))
-    zone.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
-    zone.SetThermalReliefGap(pcbnew.FromMM(0.25))
-    zone.SetThermalReliefSpokeWidth(pcbnew.FromMM(0.25))
-    zone.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
+    zone.SetMinThickness(pcbnew.FromMM(min_thickness_mm))
+    zone.SetPadConnection(pad_connection)
+    zone.SetThermalReliefGap(pcbnew.FromMM(thermal_gap_mm))
+    zone.SetThermalReliefSpokeWidth(pcbnew.FromMM(spoke_width_mm))
+    zone.SetIslandRemovalMode(island_removal_mode)
 
     board.Add(zone)
     return zone
@@ -878,35 +890,65 @@ def add_ground_plane(
 def add_stitching_vias(
         board,
         ref_zone,
+        target_zones=None,
         net_name="Net_GND",
-        pitch_mm=1.5,
-        via_dia_mm=0.5,
-        via_drill_mm=0.25,
-        clearance_mm=0.25
+        scan_step_mm=0.20,
+        min_spacing_mm=0.85,
+        via_dia_mm=0.40,
+        via_drill_mm=0.20,
+        clearance_mm=0.12,
         ):
     '''
     (For Top PCB)
-    Add tiny vias in empty space around existing pins/pads after
-    autorouting board, to maximize grounding of the board.
+    Scan on a fine grid to place through-hole GND stitching vias inside
+    narrow ground pockets between traces as well as open pour areas,
+    connecting F.Cu, In1.Cu, In2.Cu, and B.Cu together.
     '''
     net = board.FindNet(net_name)
     bbox = board.GetBoardEdgesBoundingBox()
-    pitch, r = pcbnew.FromMM(pitch_mm), pcbnew.FromMM(via_dia_mm / 2)
+    step = pcbnew.FromMM(scan_step_mm)
+    min_spacing = pcbnew.FromMM(min_spacing_mm)
+    r = pcbnew.FromMM(via_dia_mm / 2)
     clear = r + pcbnew.FromMM(clearance_mm)
     tracks, pads = list(board.GetTracks()), list(board.GetPads())
     keepouts = [z for z in board.Zones() if z.GetIsRuleArea() and z.GetDoNotAllowVias()]
+    placed_positions = []
 
-    def ring(x, y, rad):
-        d = int(rad * 0.707)
-        return [pcbnew.VECTOR2I(x + dx, y + dy) for dx, dy in
-                ((0,0),(rad,0),(-rad,0),(0,rad),(0,-rad),(d,d),(d,-d),(-d,d),(-d,-d))]
+    def ring(x, y, rad, n_pts=16):
+        pts = [pcbnew.VECTOR2I(x, y)]
+        for i in range(n_pts):
+            theta = 2.0 * math.pi * i / n_pts
+            pts.append(pcbnew.VECTOR2I(
+                x + int(rad * math.cos(theta)),
+                y + int(rad * math.sin(theta)),
+            ))
+        return pts
 
     count = 0
-    for x in range(bbox.GetLeft() + pitch // 2, bbox.GetRight(), pitch):
-        for y in range(bbox.GetTop() + pitch // 2, bbox.GetBottom(), pitch):
+    for x in range(bbox.GetLeft() + step, bbox.GetRight(), step):
+        for y in range(bbox.GetTop() + step, bbox.GetBottom(), step):
             pos = pcbnew.VECTOR2I(x, y)
-            if (all(ref_zone.HitTestFilledArea(pcbnew.In1_Cu, p) for p in ring(x, y, r))
-                    and not any(k.Outline().Contains(p) for k in keepouts for p in ring(x, y, clear))
+
+            if any(math.hypot(x - px, y - py) < min_spacing for px, py in placed_positions):
+                continue
+
+            via_ring = ring(x, y, r)
+            clear_ring = ring(x, y, clear)
+
+            # Verify the via sits inside the internal ground plane (and away from Edge_Cuts)
+            if not all(ref_zone.HitTestFilledArea(pcbnew.In1_Cu, pt) for pt in via_ring):
+                continue
+
+            # Place vias only where F.Cu or B.Cu has filled pour
+            if target_zones:
+                in_outer_pour = any(
+                    all(z.HitTestFilledArea(z.GetLayer(), pt) for pt in via_ring)
+                    for z in target_zones
+                )
+                if not in_outer_pour:
+                    continue
+
+            if (not any(k.Outline().Contains(pt) for k in keepouts for pt in clear_ring)
                     and not any(t.HitTest(pos, clear) for t in tracks)
                     and not any(p.HitTest(pos, clear) for p in pads)):
                 v = pcbnew.PCB_VIA(board)
@@ -918,7 +960,9 @@ def add_stitching_vias(
                 v.SetNet(net)
                 board.Add(v)
                 tracks.append(v)
+                placed_positions.append((x, y))
                 count += 1
+
     print(f"Added {count} GND stitching vias.")
     return count
 

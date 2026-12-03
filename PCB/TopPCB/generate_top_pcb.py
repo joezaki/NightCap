@@ -175,7 +175,6 @@ for pad in connector.Pads():
 
 # assign board rules before routing
 utilities.assign_ref_netclass(board, ref_net_name="Net_REF", ref_nc=ref_nc)
-
 pcbnew.Refresh()
 
 # Create save path
@@ -193,7 +192,17 @@ pcbnew.SaveBoard(pcb_path, board)
 # Switch to 4-layer board for adding ground plane
 final_board = pcbnew.LoadBoard(pcb_path)
 final_board.SetCopperLayerCount(4)
-final_ref_nc = utilities.configure_board_rules(final_board, **board_rules)
+pour_clearance = max(base_clearance - 0.01, 0.12) # assuming hole_clearance_mm=0.20
+final_board_rules = {
+    **board_rules,
+    'clearance_mm': pour_clearance,
+    'ref_clearance_mm': pour_clearance
+    }
+final_ref_nc = utilities.configure_board_rules(
+    final_board,
+    min_via_diameter_mm=0.36,
+    hole_clearance_mm=0.20,
+    **final_board_rules)
 utilities.assign_ref_netclass(final_board, ref_net_name="Net_REF", ref_nc=final_ref_nc)
 final_board.GetDesignSettings().SetBoardThickness(pcbnew.FromMM(0.8))
 final_board.GetDesignSettings().m_CopperEdgeClearance = pcbnew.FromMM(0.30)
@@ -203,16 +212,48 @@ for fp in final_board.GetFootprints():
             pad.SetLocalClearance(pcbnew.FromMM(board_rules["ref_clearance_mm"] + 0.02))
 pcbnew.SaveBoard(pcb_path, final_board)
 
-# Inject ground planes into the inner layers,add coplanar ground plane
-in1_zone = utilities.add_ground_plane(final_board, pcbnew.In1_Cu, net_name="Net_GND")
-utilities.add_ground_plane(final_board, pcbnew.In2_Cu, net_name="Net_GND")
+# Add internal planes (solid connection) and outer coplanar pours.
+# Temporarily disable island removal on F.Cu/B.Cu so pockets between routes fill first.
+in1_zone = utilities.add_ground_plane(
+    final_board, pcbnew.In1_Cu, net_name="Net_GND",
+    clearance_mm=base_clearance,
+    pad_connection=pcbnew.ZONE_CONNECTION_FULL,
+)
+utilities.add_ground_plane(
+    final_board, pcbnew.In2_Cu, net_name="Net_GND",
+    clearance_mm=base_clearance,
+    pad_connection=pcbnew.ZONE_CONNECTION_FULL,
+)
+f_zone = utilities.add_ground_plane(
+    final_board, pcbnew.F_Cu, net_name="Net_GND",
+    clearance_mm=pour_clearance,
+    pad_connection=pcbnew.ZONE_CONNECTION_THERMAL,
+    island_removal_mode=pcbnew.ISLAND_REMOVAL_MODE_NEVER,
+)
+b_zone = utilities.add_ground_plane(
+    final_board, pcbnew.B_Cu, net_name="Net_GND",
+    clearance_mm=pour_clearance,
+    pad_connection=pcbnew.ZONE_CONNECTION_FULL,
+    island_removal_mode=pcbnew.ISLAND_REMOVAL_MODE_NEVER,
+)
 filler = pcbnew.ZONE_FILLER(final_board)
 filler.Fill(final_board.Zones())
-# Stitch ground plane
-utilities.add_stitching_vias(final_board, in1_zone, net_name="Net_GND")
-# Add coplanar ground plane on outer layers
-utilities.add_ground_plane(final_board, pcbnew.F_Cu, net_name="Net_GND")
-utilities.add_ground_plane(final_board, pcbnew.B_Cu, net_name="Net_GND")
+# Drop compact through-hole stitching vias inside every F.Cu / B.Cu pocket
+# wide enough to hold one, tying them directly to In1.Cu, In2.Cu, and B.Cu.
+utilities.add_stitching_vias(
+    final_board,
+    ref_zone=in1_zone,
+    target_zones=[f_zone, b_zone],
+    net_name="Net_GND",
+    scan_step_mm=0.1,
+    min_spacing_mm=0.95,
+    via_dia_mm=0.36,
+    via_drill_mm=0.20,
+    clearance_mm=pour_clearance,
+)
+# Restore ISLAND_REMOVAL_MODE_ALWAYS and re-fill.
+f_zone.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
+b_zone.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
 filler.Fill(final_board.Zones())
 pcbnew.SaveBoard(pcb_path, final_board)
 pcbnew.Refresh()
