@@ -17,15 +17,15 @@ project_name = "NightCap_BottomPCB"
 close_editor = True  # whether or not to close the PCB editor automatically at the end
 
 board_rules = dict(
-    clearance_mm=0.15,
+    clearance_mm=0.13,
     track_width_mm=0.20,
     via_diameter_mm=0.45,
-    via_drill_mm=0.20,
+    via_drill_mm=0.30,
     edge_clearance_mm=0.30,
     board_thickness_mm=0.8,
     ref_net_name="Net_REF",
     ref_clearance_mm=0.30,
-    ref_track_width_mm=0.25,
+    ref_track_width_mm=0.12,
 )
 
 #%%

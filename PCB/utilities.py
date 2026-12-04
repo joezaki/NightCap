@@ -882,7 +882,7 @@ def configure_board_rules(
     clearance_mm=0.20,
     track_width_mm=0.15,
     via_diameter_mm=0.45,
-    via_drill_mm=0.20,
+    via_drill_mm=0.30,
     min_via_diameter_mm=None,
     hole_clearance_mm=0.20,
     edge_clearance_mm=0.35,
@@ -1075,7 +1075,7 @@ def add_ground_plane(
         pad_connection=pcbnew.ZONE_CONNECTION_THERMAL,
         thermal_gap_mm=0.15,
         spoke_width_mm=0.15,
-        min_thickness_mm=0.09,
+        min_thickness_mm=0.10,
         island_removal_mode=pcbnew.ISLAND_REMOVAL_MODE_ALWAYS,
         ):
     '''
@@ -1119,8 +1119,8 @@ def add_stitching_vias(
         net_name="Net_GND",
         scan_step_mm=0.20,
         min_spacing_mm=0.85,
-        via_dia_mm=0.40,
-        via_drill_mm=0.20,
+        via_dia_mm=0.45,
+        via_drill_mm=0.30,
         clearance_mm=0.12,
         ):
     '''

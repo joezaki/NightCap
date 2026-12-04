@@ -24,12 +24,13 @@ if which_connector not in CONNECTORS:
     raise ValueError(f"Invalid connector type: '{which_connector}'.")
 footprint_name, rotation_deg = CONNECTORS[which_connector]
 
-base_clearance = 0.15 if which_connector == 'omnetics' else 0.12
+base_clearance = 0.18 if which_connector == 'omnetics' else 0.15
+track_width = 0.12 if which_connector == 'omnetics' else 0.15
 board_rules = dict(
     clearance_mm=base_clearance,
-    track_width_mm=0.15,
-    via_diameter_mm=0.45,
-    via_drill_mm=0.20,
+    track_width_mm=track_width,
+    via_diameter_mm=0.40,
+    via_drill_mm=0.30,
     edge_clearance_mm=0.35,
     board_thickness_mm=0.8,
     ref_net_name="Net_REF",
@@ -82,14 +83,21 @@ save_path, pcb_path = utilities.finalize_and_route_board(
     project_name=project_name,
 )
 
-pour_clearance = max(base_clearance - 0.01, 0.12)  # assuming hole_clearance_mm=0.20
+pour_clearance = 0.10
+via_dia = 0.40
+via_drill = 0.30
+hole_clearance = 0.20
+via_clearance = max(
+    pour_clearance,
+    hole_clearance - (via_dia - via_drill) / 2 + 0.005,
+)
 final_board_rules = {
     **board_rules,
     'clearance_mm': pour_clearance,
     'ref_clearance_mm': pour_clearance,
     'edge_clearance_mm': 0.30,
-    'min_via_diameter_mm': 0.36,
-    'hole_clearance_mm': 0.20,
+    'min_via_diameter_mm': via_dia,
+    'hole_clearance_mm': hole_clearance,
 }
 final_board = utilities.upgrade_to_4_layer_and_fill(
     pcb_path=pcb_path,
@@ -101,11 +109,11 @@ final_board = utilities.upgrade_to_4_layer_and_fill(
     add_outer_pours=True,
     pour_clearance_mm=pour_clearance,
     stitching_via_kwargs=dict(
-        scan_step_mm=0.1,
+        scan_step_mm=0.10,
         min_spacing_mm=0.95,
-        via_dia_mm=0.36,
-        via_drill_mm=0.20,
-        clearance_mm=pour_clearance,
+        via_dia_mm=via_dia,
+        via_drill_mm=via_drill,
+        clearance_mm=via_clearance,
     ),
 )
 
