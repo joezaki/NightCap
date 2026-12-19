@@ -61,8 +61,8 @@ if __name__ == '__main__':
     regions_file = brain_regions_csv.split('.')[0]
     regions_df = pd.read_csv('../StereotaxCoords/{}.csv'.format(regions_file))
 
-    assert regions_df[regions_df['Type'].str.upper() != 'GND'].shape[0] <= max_ch, \
-        f"Number of non-GND channels exceeds max_ch limit of {max_ch}"
+    assert len([ch_type for ch_type in regions_df['Type'] if ch_type.upper() not in ['GND','REF']]) <= max_ch, \
+        f"Number of signal channels (non-GND or REF) exceeds max_ch limit of {max_ch}"
 
     implant_stl = f'ImplantBlank_H{implant_height}mm'.replace('.', '_')
     if add_legs:

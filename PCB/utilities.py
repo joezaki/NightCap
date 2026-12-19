@@ -330,8 +330,8 @@ def add_inner_vias(
                 'type': ch_type
             })
 
-        assert len([via for via in inner_vias if via['type'].upper()!='GND']) <= max_ch, \
-            f"Number of non-GND channels exceeds max_ch limit of {max_ch}"
+        assert len([via for via in inner_vias if via['type'].upper() not in ['GND','REF']]) <= max_ch, \
+            f"Number of signal channels (non-GND or REF) exceeds max_ch limit of {max_ch}"
         
     return inner_vias
 
@@ -443,7 +443,7 @@ def match_vias_holes(
     # 1. Always tie ALL GND and REF vias/holes to their shared nets
     for special in special_names:
         net_name = f"Net_{special}"
-        s_vias = [v for v in inner_vias if v["ch"].strip().upper() == special]
+        s_vias = [v for v in inner_vias if v["type"].strip().upper() == special]
         s_holes = [h for h in outer_holes if h["ch"].strip().upper() == special]
 
         if not s_vias and not s_holes:
@@ -474,7 +474,7 @@ def match_vias_holes(
 
     # match remaining signal vias to remaining outer holes
     rem_vias = [
-        v for v in inner_vias if v["ch"].strip().upper() not in special_names
+        v for v in inner_vias if v["type"].strip().upper() not in special_names
     ]
     rem_holes = [
         h for h in outer_holes if h["ch"].strip().upper() not in special_names
