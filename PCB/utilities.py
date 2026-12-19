@@ -247,14 +247,18 @@ def add_outer_holes(
     (PTH) pad sized for header pins for each coordinate to the board.
     '''
     outer_pads = []
-    with open(outer_holes_csv, 'r') as f:
-        reader = csv.reader(f)
-        next(reader)  # columns are Ch, X, Y
+    with open(
+        outer_holes_csv,
+        mode="r",
+        newline="",
+        encoding="utf-8-sig"
+        ) as f:
+        reader = csv.DictReader(f)
         ref_counts = {}
         for row in reader:
-            ch = row[0]
-            x = float(row[1]) + board_offset_x
-            y = float(row[2]) + board_offset_y
+            ch = row['Channel']
+            x = float(row['X']) + board_offset_x
+            y = float(row['Y']) + board_offset_y
             pad = create_pth_pad_footprint(
                 board=board,
                 x=x,
@@ -287,15 +291,20 @@ def add_inner_vias(
     add a via for each brain region to the board.
     '''
     inner_vias = []
-    with open(brain_regions_csv, 'r') as f:
-        reader = csv.reader(f)
-        next(reader)  # skip header
+    with open(
+        brain_regions_csv,
+        mode="r",
+        newline="",
+        encoding="utf-8-sig"
+        ) as f:
+        reader = csv.DictReader(f)
+        print("Columns:", reader.fieldnames)
         ref_counts = {}
         for row in reader:
-            ch = row[0]
-            x = float(row[1]) + board_offset_x
-            y = -float(row[2]) + board_offset_y
-            ap, ml, dv = row[2], row[1], row[3]
+            ch = row['Region']
+            x = float(row['ML']) + board_offset_x
+            y = -float(row['AP']) + board_offset_y
+            ap, ml, dv, ch_type = row['AP'], row['ML'], row['DV'], row['Type']
             pad = create_pth_pad_footprint(
                 board=board,
                 x=x,
@@ -317,6 +326,7 @@ def add_inner_vias(
                 'ap': ap,
                 'ml': ml,
                 'dv': dv,
+                'type': ch_type
             })
     return inner_vias
 
@@ -725,14 +735,18 @@ def label_inner_vias(
     '''
     b_silk = pcbnew.B_SilkS
     
-    with open(brain_regions_csv, 'r') as f:
-        reader = csv.reader(f)
-        header = next(reader)
+    with open(
+        brain_regions_csv,
+        mode="r",
+        newline="",
+        encoding="utf-8-sig"
+        ) as f:
+        reader = csv.DictReader(f)
         for row in reader:
-            region = row[0]
+            region = row['Region']
             # Calculate raw position identical to via placement
-            raw_x = float(row[1]) + board_offset_x
-            raw_y = -float(row[2]) + board_offset_y
+            raw_x = float(row['ML']) + board_offset_x
+            raw_y = -float(row['AP']) + board_offset_y
             
             # Shift initial x position to left if on left hemisphere, right if right
             text_str = region.split('_')[0]
@@ -1326,9 +1340,9 @@ def export_channel_map(save_path, matched_pairs):
     (For Bottom PCB)
     Write channel_map.csv mapping inner via brain regions to outer PTH channels.
     '''
-    rows = [['Region', 'AP', 'ML', 'DV', 'Ch']]
+    rows = [['Region', 'Type', 'AP', 'ML', 'DV', 'Ch']]
     for region, ch, _ in matched_pairs:
-        rows.append([region['ch'], region['ap'], region['ml'], region['dv'], ch['ch']])
+        rows.append([region['ch'], region['type'], region['ap'], region['ml'], region['dv'], ch['ch']])
 
     csv_path = os.path.join(save_path, "channel_map.csv")
     with open(csv_path, mode="w", newline="", encoding="utf-8") as file:
