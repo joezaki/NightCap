@@ -37,7 +37,7 @@ board, board_offset_x, board_offset_y, outer_holes, ref_nc = utilities.init_boar
     board_rules=board_rules,
 )
 
-# Add inner vias for stereotaxic coordinates and match them to outer through-holes
+# Add inner vias for stereotaxic coordinates and match them to outer through-holes (excluding any EMG channels)
 inner_vias = utilities.add_inner_vias(
     brain_regions_csv=brain_regions_path,
     board=board,
@@ -82,6 +82,13 @@ final_board = utilities.upgrade_to_4_layer_and_fill(
     final_board_rules=board_rules,
     ref_pad_clearance_mm=0.36,
     ref_pad_reference="Pad_REF",
+)
+
+# Match any existing EMG channels with unmatched outer holes
+matched_pairs = utilities.match_emg_holes(
+    outer_holes=outer_holes,
+    inner_vias=inner_vias,
+    matched_pairs=matched_pairs,
 )
 
 #%%

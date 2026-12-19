@@ -303,9 +303,15 @@ def add_inner_vias(
         ref_counts = {}
         for row in reader:
             ch = row['Region']
+            ap, ml, dv, ch_type = row['AP'], row['ML'], row['DV'], row['Type']
+
+            if ch_type.strip().upper() == 'EMG': # no via necessary for EMG
+                inner_vias.append({'x':None, 'y':None, 'obj':None, 'ch':ch,
+                                   'ap':ap, 'ml':ml, 'dv':dv, 'type':ch_type})
+                continue
+
             x = float(row['ML']) + board_offset_x
             y = -float(row['AP']) + board_offset_y
-            ap, ml, dv, ch_type = row['AP'], row['ML'], row['DV'], row['Type']
             pad = create_pth_pad_footprint(
                 board=board,
                 x=x,
@@ -474,7 +480,7 @@ def match_vias_holes(
 
     # match remaining signal vias to remaining outer holes
     rem_vias = [
-        v for v in inner_vias if v["type"].strip().upper() not in special_names
+        v for v in inner_vias if v["type"].strip().upper() not in special_names+("EMG",)
     ]
     rem_holes = [
         h for h in outer_holes if h["ch"].strip().upper() not in special_names
@@ -511,6 +517,28 @@ def match_vias_holes(
         print(f"Inner via '{via['ch']}' mapped to outer PTH '{hole['ch']}' -> {net_name}")
 
     return cx, cy, pairs
+
+
+def match_emg_holes(outer_holes, inner_vias, matched_pairs):
+    '''
+    (For Bottom PCB)
+    Assign each EMG channel (which has no inner via) to an outer hole left
+    unused by signal matching, and append it to matched_pairs for channel_map.csv.
+    '''
+    emg_chs = [v for v in inner_vias if v["type"].strip().upper() == "EMG"]
+    used = {id(hole) for _, hole, _ in matched_pairs}
+    spare_holes = [
+        h for h in outer_holes
+        if id(h) not in used and h["ch"].strip().upper() not in ("GND", "REF")
+    ]
+    if len(emg_chs) > len(spare_holes):
+        raise ValueError(
+            f"{len(emg_chs)} EMG channels but only {len(spare_holes)} spare outer holes."
+        )
+    for emg, hole in zip(emg_chs, spare_holes):
+        matched_pairs.append((emg, hole, f"Net_{emg['ch']}"))
+        print(f"EMG channel '{emg['ch']}' assigned to spare outer PTH '{hole['ch']}'")
+    return matched_pairs
 
 
 def match_holes_connector(
@@ -749,6 +777,10 @@ def label_inner_vias(
         reader = csv.DictReader(f)
         for row in reader:
             region = row['Region']
+
+            if row['Type'].strip().upper() == 'EMG':
+                continue # no inner via for EMG
+
             # Calculate raw position identical to via placement
             raw_x = float(row['ML']) + board_offset_x
             raw_y = -float(row['AP']) + board_offset_y
