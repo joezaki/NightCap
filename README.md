@@ -13,7 +13,8 @@
 > 1. `Type` should be one of `['LFP', 'GND', 'REF', 'EEG', 'EMG']`.
 > 1. Save this file to the `StereotaxCoords` folder.
 > 1. Proceed to **_Implant_** instructions below to construct the 3D-printable implant.
-> 1. Proceed to `PCB`, `Bottom PCB`, and `Top PCB` instructions to construct the bottom and top PCBs.
+> 1. Proceed to **_PCB_**, **_Bottom PCB_**, and **_Top PCB_** instructions to construct the bottom and top PCBs.
+> 1. Proceed to **_Manufacturing PCBs_** instructions to submit the PCB order.
 > 1. Proceed to **_Assembly_** to put everything together.<br>
 > *Note: Images below are examples from running the pipeline on the CSV provided in the repo: `./StereotaxCoords/CTX_TH_HPC_Bilateral_16Ch.csv`*
 
@@ -26,7 +27,10 @@
 > 1. Create the conda environment: `conda env create -f environment.yml`<br>*Note: If you do not have conda installed on your computer, [install Anaconda here](https://anaconda.org) first.*
 > 1. Activate environment: `source activate nightcap`
 > 1. Execute script: `python generate_implant.py`. It may take a few minutes to run. The terminal window will print statements as the pipeline progresses.
-> 1. A folder called `./GeneratedFiles/Implant` should have been created. Check inside this folder for a folder with the current time. Inside this folder should be:
+> 1. A folder called `./GeneratedFiles/Implant` should have been created. Check inside this folder for a folder with the current time.
+> 1. Send the files `implant.stl` and `depth_guide.stl` to be 3d-printed, preferably using a high-resolution resin printer (e.g., FormLabs Form4).
+
+*Inside this folder should be the following files:*
 
 | File/Folder                                       | Description |
 | -----------                                       | ----------- |
@@ -47,7 +51,7 @@
 ***
 
 ### *PCB*
-> 0. **Only perform the following two steps prior to first use of this pipeline:**
+> - **Only perform the following two steps prior to first use of this pipeline:**
 > 1. For PCB construction, we will use the KiCad software. [Install KiCad here.](https://kicad.org)
 > 1. After installing KiCad, install the Freerouting plugin:
 > > - Open KiCad
@@ -65,7 +69,10 @@
 > 1. Click on PCB Editor. A blank window should pop up.
 > 1. `Tools -> Scripting Console`
 > 1. Execute script: `exec(open('./generate_bottom_pcb.py').read())`
-> 1. A folder should have been created in `./GeneratedFiles/BottomPCB/` with the current time. Inside this folder should be:
+> 1. A folder should have been created in `./GeneratedFiles/BottomPCB/` with the current time.
+> 1. Navigate below to the **_Manufacturing PCBs_** section for instructions on submitting the PCB order.
+
+*Inside this folder should be the following files:*
 
 | File/Folder                                | Description |
 | -----------                                | ----------- |
@@ -88,7 +95,10 @@
 > 1. Click on PCB Editor. A blank window should pop up.
 > 1. `Tools -> Scripting Console`
 > 1. Execute script: `exec(open('./generate_top_pcb.py').read())`
-> 1. A folder should have been created in `./GeneratedFiles/TopPCB/` with the current time. Inside this folder should be:
+> 1. A folder should have been created in `./GeneratedFiles/TopPCB/` with the current time.
+> 1. Navigate below to the **_Manufacturing PCBs_** section for instructions on submitting the PCB order.
+
+*Inside this folder should be the following files:*
 
 | File/Folder                             | Description |
 | -----------                             | ----------- |
@@ -106,19 +116,38 @@
 
 ***
 
+### *Manufacturing PCBs*
+> - Once the BottomPCB and TopPCB files have been made, these files need to be submitted to a PCB manufacturer for construction. 
+> - We have been using [JLCPCB](https://jlcpcb.com/) so these instructions are assuming you will be using JLCPCB.
+> - For these instructions, we will be using the folders that have been generated in `./GeneratedFiles/BottomPCB` and `./GeneratedFiles/TopPCB`.
+> 1. For the BottomPCB, upload the `NightCap_BottomPCB_JLCPCB_Production.zip` folder to JLCPCB.
+> 1. After uploading, most of the defaults will suffice. Importantly, ensure the PCB thickness is 0.8mm and that the surface finish is ENIG 1U" gold.
+> 1. Specify the PCB quantity and click **SAVE TO CART**.
+> 1. For the BottomPCB, upload the `NightCap_TopPCB_JLCPCB_Production.zip` folder to JLCPCB.
+> 1. After uploading, make the same changes to the defaults as above (PCB thickness is 0.8mm, surface finish is ENIG 1U" gold).
+> 1. Toggle **PCB Assembly** to on; specify the PCB quantity and click **NEXT**.
+> 1. You will be brought to a page where you will need to upload the `NightCap_TopPCB_BOM.csv` and `NightCap_TopPCB_positions.csv` for attaching the connector. Upload and click **Process BOM & CPL**.
+> 1. Identify the connector and click **NEXT**.
+> 1. Connector should be automatically attached to the right place. Confirm that that is the case and click **NEXT**. On the next page click **SAVE TO CART**.
+> 1. Finally, place order.
+
+***
+
 ### *Assembly*
-> 0. After following the steps above, the implant and depth guide need to be 3D-printed (we use the FormLabs Form4), and the Top and Bottom PCBs need to be constructed (we use [JLCPCB](https://jlcpcb.com)).
-> 1. Once implant, depth guide, top PCB, and bottom PCB have been created, the whole implant needs to be assembled.
-> 1. First, take wire of your choosing (we have been using [Stablohm 650 wire](https://calfinewire.com/item/alloys/all-alloys/100187-stablohm-650-wire) for LFP wires and [PFA-Coated Silver Wire 786000](https://www.a-msystems.com/p-796-pfa-coated-silver-wire.aspx) for EEG and EMG wires).
-> 1. Cut each wire to ~20mm long using sharp scissors, and strip 1mm of insulation off one end of each wire. This side will connect to the bottom PCB.
-> 1. Feed header pins into each outer via on the bottom PCB and solder into place.
-> 1. Attach implant onto bottom PCB.
-> 1. Secure depth guide onto the implant. Look top down through the bottom PCB to make sure that all the holes align.
-> 1. Feed each wire through the holes in the bottom PCB. They should feed cleanly through the bottom PCB, implant, and depth guide. Solder them in place.
-> 1. Line up the top PCB over the bottom PCB using the header pins. Solder the pins in place.
+> - Once implant, depth guide, TopPCB, and BottomPCB have been created, the whole implant needs to be assembled.
+> - Consult the [Parts List](PartsList.md) for any additional parts you may need for assembly.
+> - First, construct a tester TopPCB, by soldering gold pins into all the outer holes of the TopPCB. The gold pins should be facing down to mate with header pins on the BottomPCB.
+> 1. First, take wire of your choosing for LFP, EEG, EMG, GND, and REF.
+> 1. Cut each wire to ~20mm long using sharp scissors, and strip 1mm of insulation off one end of each wire. This side will connect to the BottomPCB.
+> 1. Feed header pins into each outer via on the BottomPCB and solder into place, with the long part of the header pin facing up to mate with the TopPCB.
+> 1. Attach implant onto BottomPCB.
+> 1. Secure depth guide onto the implant.
+> 1. Feed each wire through the holes in the BottomPCB. They should feed cleanly through the BottomPCB, implant, and depth guide. Solder them in place.
+> 1. Connect the BottomPCB with the tester TopPCB that was previously assembled. This will allow you to temporarily mate the two PCBs for impedance testing in the next step.
 > 1. At this point, the impedance of each electrode is tested by submerging the signal and ground wires into saline and running a program to test impedances.
-> 1. Snip the wires to length at the point at which they exit the depth guide, using sharp scissors.
+> 1. If the impedances in the previous test are appropriate, snip the wires to length at the point at which they exit the depth guide, using sharp scissors. If not, de-solder and re-solder the same or new wires and repeat the impedance test.
 > 1. Remove the depth guide.
-> 1. The implant is now ready for implantation. Finally, the implant is surgically implanted into the subject for recording.
+> 1. Remove the tester TopPCB and now attach an empty TopPCB through the header pins on the BottomPCB. Solder the TopPCB to the BottomPCB by connecting all the outer holes.
+> 1. The NightCap is now ready for implantation. Finally, the NightCap is surgically implanted into the subject for recording.
 
 ### Happy recording! :sparkles:
