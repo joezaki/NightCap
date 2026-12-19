@@ -2,6 +2,7 @@
 
 > ### NightCap is a tool for constructing custom electrophysiology implants for performing multi-site electrophysiology. Given a set of stereotaxic coordinates for up to 16 brain regions, this pipeline will produce a 3D-printable implant along with a custom electrode interface board (EIB) where holes in both are stereotaxically defined.
 
+#### *Created by: [Yosif (Joe) Zaki, PhD](https://github.com/joezaki) and [Graham Milford](https://github.com/GrahamM11) in [André Fenton's laboratory](https://github.com/FentonLab) at NYU*
 #### *Note: NightCap was made initially for performing long-term electrophysiology for sleep studies; however, this tool can be applied as readily to any chronic electrophysiology setup.*
 ***
 
@@ -9,19 +10,19 @@
 ### *General Overview*
 
 > 1.  First, create a CSV file of stereotaxic locations with the following columns: `['Region', 'AP', 'ML', 'DV', 'Type']`.
-> 1. Type should be one of `['LFP', 'GND', 'REF', 'EEG', 'EMG']`.
+> 1. `Type` should be one of `['LFP', 'GND', 'REF', 'EEG', 'EMG']`.
 > 1. Save this file to the `StereotaxCoords` folder.
-> 1. Proceed to `Implant` instructions below to construct the 3D-printable implant.
+> 1. Proceed to **_Implant_** instructions below to construct the 3D-printable implant.
 > 1. Proceed to `PCB`, `Bottom PCB`, and `Top PCB` instructions to construct the bottom and top PCBs.
-> 1. Proceed to `Assembly` to put everything together.<br>
+> 1. Proceed to **_Assembly_** to put everything together.<br>
 > *Note: Images below are examples from running the pipeline on the CSV provided in the repo: `./StereotaxCoords/CTX_TH_HPC_Bilateral_16Ch.csv`*
 
 ***
 
 ### *Implant*
 > 1. We will be using OpenSCAD to construct the 3d-printable STL files. [Install OpenSCAD here.](https://openscad.org) *Note that you may first have to allow your computer to trust the program before you can open it.*
-> 1. In the `Implant` sub-folder, open the `generate_implant.py` file in a text editor. In the `Specify parameters` section, update `brain_regions_csv` with the filename of your stereotaxic coordinates file. Modify any other parameters of interest here.
-> 1. Open a terminal window, navigate to where you cloned the `NightCap` folder: `cd ~/path/to/NightCap`
+> 1. In the **_Implant_** sub-folder, open the `generate_implant.py` file in a text editor. In the `Specify parameters` section, update `brain_regions_csv` with the filename of your stereotaxic coordinates file. Modify any other parameters of interest here.
+> 1. Open a terminal window, navigate to where you cloned the **_NightCap_** folder: `cd ~/path/to/NightCap`
 > 1. Create the conda environment: `conda env create -f environment.yml`<br>*Note: If you do not have conda installed on your computer, [install Anaconda here](https://anaconda.org) first.*
 > 1. Activate environment: `source activate nightcap`
 > 1. Execute script: `python generate_implant.py`. It may take a few minutes to run. The terminal window will print statements as the pipeline progresses.
@@ -46,7 +47,7 @@
 ***
 
 ### *PCB*
-> 0. Only perform the following two steps prior to first use of this pipeline:
+> 0. **Only perform the following two steps prior to first use of this pipeline:**
 > 1. For PCB construction, we will use the KiCad software. [Install KiCad here.](https://kicad.org)
 > 1. After installing KiCad, install the Freerouting plugin:
 > > - Open KiCad
@@ -59,7 +60,7 @@
 ***
 
 ### *Bottom PCB*
-> 1. In the `BottomPCB` subfolder, open `generate_bottom_pcb.py` file in a text editor. In the `Specify parameters` section, update `brain_regions_csv` with the filename of your stereotaxic coordinates file. Modify any other parameters of interest here.
+> 1. In the **_BottomPCB_** subfolder, open `generate_bottom_pcb.py` file in a text editor. In the `Specify parameters` section, update `brain_regions_csv` with the filename of your stereotaxic coordinates file. Modify any other parameters of interest here.
 > 1. In KiCad, open project by clicking on `.../NightCap/PCB/BottomPCB/BottomPCB.kicad_pro`
 > 1. Click on PCB Editor. A blank window should pop up.
 > 1. `Tools -> Scripting Console`
@@ -82,7 +83,7 @@
 ***
 
 ### *Top PCB*
-> 1. In the `TopPCB` subfolder, open `generate_top_pcb.py` file in a text editor. In the `Specify parameters` section, update `which_connector` to be one of `['molex', 'omnetics']`. Modify any other parameters of interest here.
+> 1. In the **_TopPCB_** subfolder, open `generate_top_pcb.py` file in a text editor. In the `Specify parameters` section, update `which_connector` to be one of `['molex', 'omnetics']`. Modify any other parameters of interest here.
 > 1. In KiCad, open project by clicking on `.../NightCap/PCB/TopPCB/TopPCB.kicad_pro`
 > 1. Click on PCB Editor. A blank window should pop up.
 > 1. `Tools -> Scripting Console`
