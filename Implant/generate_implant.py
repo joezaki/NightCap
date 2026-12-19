@@ -42,6 +42,8 @@ if __name__ == '__main__':
     generate_rotating_gif = False # whether or not to save a gif of the rotating 3d implant
     rotating_gif_step_size = 6 # step size in degrees for each frame in rotating gif
 
+    max_ch = 16 # max number of channels allowed for the implant. Default is 16 for 16ch amplifier
+
     #%%
     ###################################################################################
     ## Load brain region coordinates and empty STL files for implant and depth guide ##
@@ -58,6 +60,9 @@ if __name__ == '__main__':
     # brain region coordinates are specified as (ML, AP, DV)
     regions_file = brain_regions_csv.split('.')[0]
     regions_df = pd.read_csv('../StereotaxCoords/{}.csv'.format(regions_file))
+
+    assert regions_df[regions_df['Type'].str.upper() != 'GND'].shape[0] <= max_ch, \
+        f"Number of non-GND channels exceeds max_ch limit of {max_ch}"
 
     implant_stl = f'ImplantBlank_H{implant_height}mm'.replace('.', '_')
     if add_legs:

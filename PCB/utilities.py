@@ -283,7 +283,8 @@ def add_inner_vias(
         board_offset_x,
         board_offset_y,
         pad_diameter_mm=0.60,
-        drill_diameter_mm=0.3
+        drill_diameter_mm=0.3,
+        max_ch=16
         ):
     '''
     (For Bottom PCB)
@@ -328,6 +329,10 @@ def add_inner_vias(
                 'dv': dv,
                 'type': ch_type
             })
+
+        assert len([via for via in inner_vias if via['type'].upper()!='GND']) <= max_ch, \
+            f"Number of non-GND channels exceeds max_ch limit of {max_ch}"
+        
     return inner_vias
 
 
