@@ -148,6 +148,7 @@
 > 1. If the impedances in the previous test are appropriate, snip the wires to length at the point at which they exit the depth guide, using sharp scissors. If not, de-solder and re-solder the same or new wires and repeat the impedance test.
 > 1. Remove the depth guide.
 > 1. Remove the tester TopPCB and now attach an empty TopPCB through the header pins on the BottomPCB. Solder the TopPCB to the BottomPCB by connecting all the outer holes.
+> 1. Optionally, glue magnets to bottom of BottomPCB if using the [Neuralynx QuickClip adapter](https://neuralynx.fh-co.com/research-hardware/animal-interfaces/adapters/adpt-eib-16-qc-hs-16/) for easier connecting between EIB & headstage.
 > 1. The NightCap is now ready for implantation. Finally, the NightCap is surgically implanted into the subject for recording.
 
 ### Happy recording! :sparkles:

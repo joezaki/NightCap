@@ -178,14 +178,14 @@ if __name__ == '__main__':
     plot_implant_depth_guide(
         implant_path=implant_path+'.stl',
         depth_guide_path=depth_guide_path+'.stl',
-        title=regions_file,
+        title=brain_regions_csv,
         save_path=save_path
     )
 
     # plot 2d mapping
     plot_2d_implant(
         regions_df,
-        title=regions_file,
+        title=brain_regions_csv,
         save_path=save_path
         )
 
@@ -194,7 +194,7 @@ if __name__ == '__main__':
         regions_df,
         implant_path=implant_path+'.stl',
         implant_height=implant_height,
-        title=regions_file,
+        title=brain_regions_csv,
         save_path=save_path,
         return_fig=True
         )
@@ -244,4 +244,4 @@ if __name__ == '__main__':
 
         client.close()
 
-    print(f'{regions_file} generation complete in folder {current_time}.')
+    print(f'{brain_regions_csv} generation complete in folder {current_time}.')
