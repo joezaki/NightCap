@@ -4,6 +4,7 @@ from stl import mesh
 import shutil
 
 from PIL import Image
+from tqdm import tqdm
 import plotly.graph_objects as go
 import plotly.io as pio
 from plotly.subplots import make_subplots
@@ -426,9 +427,14 @@ def figs_to_gif(
     print('temporary frame files saved.')
 
     # load saved frames
-    frames = [Image.open(file) for file in filenames]
+    frames = []
+    for file in tqdm(filenames, desc='loading saved frames'):
+        with Image.open(file) as img:
+            img.load()
+            frames.append(img.copy())
 
     # write gif
+    print('saving gif')
     if frames:
         frames[0].save(
             save_path,
