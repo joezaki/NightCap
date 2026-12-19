@@ -11,8 +11,8 @@ importlib.reload(utilities)
 ## Specify parameters ##
 ########################
 
-brain_regions_csv = 'CTX_TH_HPC_Bilateral_16Ch.csv'
-brain_regions_path = os.path.join('../../StereotaxCoords', brain_regions_csv)
+brain_regions_csv = 'CTX_TH_HPC_Bilateral_16Ch'
+brain_regions_path = f'../../StereotaxCoords/{brain_regions_csv}.csv'
 project_name = "NightCap_BottomPCB"
 close_editor = True  # whether or not to close the PCB editor automatically at the end
 

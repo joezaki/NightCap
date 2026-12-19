@@ -58,8 +58,7 @@ if __name__ == '__main__':
         openscad_path = 'usr/bin/openscad'
 
     # brain region coordinates are specified as (ML, AP, DV)
-    regions_file = brain_regions_csv.split('.')[0]
-    regions_df = pd.read_csv('../StereotaxCoords/{}.csv'.format(regions_file))
+    regions_df = pd.read_csv(f'../StereotaxCoords/{brain_regions_csv}.csv')
 
     assert len([ch_type for ch_type in regions_df['Type'] if ch_type.upper() not in ['GND','REF']]) <= max_ch, \
         f"Number of signal channels (non-GND or REF) exceeds max_ch limit of {max_ch}"
